@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Ccircle cx=%2212%22 cy=%226.5%22 r=%223.6%22 fill=%22%2386b553%22/%3E%3Cpath d=%22M8.6 11h6.8l-1 4.2 2.6 3.3v2H7v-2l2.6-3.3z%22 fill=%22%2386b553%22/%3E%3C/svg%3E">
+<title>Puzzle Ledger</title>
+<meta name="claude:search" content="A personal chess puzzle dashboard covering several Chess.com and Lichess accounts. It shows the total number of puzzles solved, a growth chart of the running total over time split by site, and a table of every account with its puzzle rating and puzzle count. Dark halftone look with classical Roman statue and architecture photos, similar to an esports stats page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: an esports stat sheet for one player's puzzle grind, quiet and proud
+   IDEA: a stone ledger: Roman halftone plates behind HLTV-style score rows
+   PICTURE: crossfading halftone plates behind the big total; stacked growth chart
+   COLOUR and TYPE: near-black, bone white, Chess.com green, Lichess bone; Figtree (stand-in for Chess Sans) heavy, tabular figures
+   LAYOUT: hero total, growth chart, accounts grouped by site, closing plate */
+:root{color-scheme:dark;--bg:#0c0c0d;--panel:#16171a;--row:#1c1d21;--row2:#202127;--line:#2b2d33;--ink:#eee8da;--mute:#9a968c;--cc:#86b553;--li:#d39a55;--red:#b3262a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Chess Sans",Figtree,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+.num{font-variant-numeric:tabular-nums}
+.wrap{max-width:1180px;margin:0 auto;padding:0 max(4vw,16px)}
+a{color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{position:relative;min-height:clamp(420px,62vh,620px);display:flex;align-items:flex-end;overflow:hidden;background:#000}
+.plate{position:absolute;inset:0;background-size:cover;background-position:right center;opacity:0;transition:opacity 1.6s ease}
+.plate.on{opacity:1}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(8,8,9,.92) 0%,rgba(8,8,9,.7) 38%,rgba(8,8,9,.05) 72%),linear-gradient(0deg,var(--bg) 0%,rgba(12,12,13,0) 40%)}
+.hero .wrap{position:relative;z-index:1;width:100%;padding-block:56px 40px}
+.kick{font-size:14px;color:var(--mute);margin:0 0 6px}
+.big{font-size:clamp(76px,14vw,168px);font-weight:800;line-height:.9;letter-spacing:-.04em;margin:0}
+.sub{font-size:clamp(18px,2.2vw,22px);margin:10px 0 22px;max-width:30ch}
+.chips{display:flex;flex-wrap:wrap;gap:10px}
+.chip{display:flex;align-items:center;gap:10px;background:rgba(22,23,26,.82);border:1px solid var(--line);border-radius:6px;padding:8px 14px 8px 8px;backdrop-filter:blur(4px)}
+.chip b{font-size:20px}.chip span{color:var(--mute);font-size:14px}
+.dots{position:absolute;right:max(4vw,16px);bottom:24px;z-index:2;display:flex;gap:6px}
+.dots button{width:26px;height:26px;border:0;background:none;padding:0;cursor:pointer;display:grid;place-items:center}
+.dots button::before{content:"";width:8px;height:8px;border-radius:50%;background:rgba(238,232,218,.35)}
+.dots button.on::before{background:var(--ink)}
+.dots button:focus-visible{outline:2px solid var(--ink);border-radius:50%}
+.logo{width:32px;height:32px;border-radius:5px;display:grid;place-items:center;flex:none}
+.logo.cc{background:#2b3a1f}.logo.li{background:#2a2825}
+.logo svg{width:20px;height:20px}
+</style>
+<header class="hero" id="hero">
+  <div class="plate on" data-img="img/horse.jpg"></div>
+  <div class="plate" data-img="img/colosseum.jpg"></div>
+  <div class="plate" data-img="img/pantheon.jpg"></div>
+  <div class="plate" data-img="img/foot.jpg"></div>
+  <div class="wrap">
+    <p class="kick">Puzzle ledger · <span id="nacc"></span> accounts · updated <span id="upd"></span></p>
+    <h1 class="big num" id="total">…</h1>
+    <p class="sub">puzzles solved across Chess.com and Lichess</p>
+    <div class="chips" id="chips"></div>
+  </div>
+  <div class="dots" id="dots" aria-label="Background image"></div>
+</header>
+
+<style>
+.band{padding:clamp(28px,4vw,56px) 0}
+.head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px;margin-bottom:16px}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.1;margin:0;font-weight:700}
+.note{color:var(--mute);font-size:14px;margin:4px 0 0}
+.ctrls{display:flex;flex-wrap:wrap;gap:8px}.tabs{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.tabs button{font:700 14px inherit;font-family:inherit;color:var(--mute);background:none;border:0;padding:0 16px;min-height:40px;cursor:pointer}
+.tabs button[aria-pressed=true]{background:#2c3a4d;color:var(--ink)}
+.tabs button:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 16px 8px}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;color:var(--mute);margin:0 0 8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.fig{position:relative;min-height:340px;height:clamp(300px,42vw,420px)}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.tip{position:absolute;pointer-events:none;background:#0b0b0c;border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:13px;line-height:1.45;white-space:nowrap;opacity:0;transition:opacity .12s}
+.tip b{font-size:15px}
+.axis{fill:var(--mute);font-size:12px}
+</style>
+<section class="band" id="growth">
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <h2 id="gh">Running total</h2>
+        <p class="note" id="gnote">Every puzzle you have finished, added up day by day</p>
+      </div>
+      <div class="ctrls">
+      <div class="tabs" id="mode" role="group" aria-label="Chart view">
+        <button data-v="cum" aria-pressed="true">Cumulative</button>
+        <button data-v="day" aria-pressed="false">Daily</button>
+        <button data-v="week" aria-pressed="false">Weekly</button>
+        <button data-v="month" aria-pressed="false">Monthly</button>
+      </div>
+      <div class="tabs" id="range" role="group" aria-label="Time range">
+        <button data-v="0" aria-pressed="true">All</button>
+        <button data-v="365" aria-pressed="false">1Y</button>
+        <button data-v="180" aria-pressed="false">6M</button>
+        <button data-v="90" aria-pressed="false">90D</button>
+      </div>
+      </div>
+    </div>
+    <div class="card">
+      <p class="legend"><span id="legT"><i style="background:var(--ink);height:3px;width:16px;vertical-align:3px"></i>Total</span><span><i style="background:var(--li)"></i>Lichess</span><span><i style="background:var(--cc)"></i>Chess.com</span></p>
+      <div class="fig" id="chart"><svg id="svg" role="img" aria-label="Stacked area chart of cumulative puzzles over time"></svg><div class="tip" id="tip"></div></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.tbl{width:100%;border-collapse:separate;border-spacing:0 3px;font-size:15px}
+.tbl th{font-size:13px;color:var(--mute);font-weight:700;text-align:right;padding:6px 14px}
+.tbl th:first-child{text-align:left}
+.grp th{background:#252b35;color:var(--ink);font-size:15px;text-align:left;padding:10px 14px;border-radius:6px 6px 0 0}
+.grp th .gn{display:flex;align-items:center;gap:10px}
+.grp th small{color:var(--mute);font-weight:400;margin-left:auto}
+.tbl td{background:var(--row);padding:10px 14px;text-align:right;white-space:nowrap}
+.tbl tr:nth-child(even) td{background:var(--row2)}
+.tbl td:first-child{text-align:left;font-weight:700}
+.tbl td:first-child a{text-decoration:none;display:inline-flex;align-items:center;gap:10px}
+.tbl td:first-child a:hover{text-decoration:underline}
+.rt{font-weight:700}.rt.hi{color:#7ed36b}
+.prov{color:var(--mute);font-weight:400}.pk{color:var(--mute)}.pk.hi{color:#e9b949;font-weight:700}
+.flag{width:24px;height:18px;border-radius:2px;flex:none;object-fit:cover;box-shadow:0 0 0 1px rgba(255,255,255,.08)}
+.tbl td:first-child a span.nm{max-width:16ch;overflow:hidden;text-overflow:ellipsis;display:inline-block;vertical-align:bottom}
+.bar{display:flex;align-items:center;gap:10px;justify-content:flex-end}
+.bar span{display:block;height:6px;border-radius:3px;width:120px;background:#2c2e34;overflow:hidden}
+.bar span i{display:block;height:100%}
+.last{color:var(--mute)}.pc{font-style:normal;min-width:3.4em;text-align:right}
+@media(max-width:700px){.bar span{width:60px}.col-last{display:none}}
+@media(max-width:600px){.flag{width:24px;height:18px;border-radius:2px;flex:none;object-fit:cover;box-shadow:0 0 0 1px rgba(255,255,255,.08)}
+.tbl td:first-child a span.nm{max-width:11ch}}
+@media(max-width:480px){.tbl{font-size:14px}.tbl td,.tbl th{padding-inline:8px}.bar span{display:none}}
+</style>
+<section class="band" id="accounts" style="padding-top:0">
+  <div class="wrap">
+    <div class="head"><div><h2>Accounts</h2><p class="note">Current puzzle rating and rated puzzles on each account</p></div></div>
+    <div class="scroll"><table class="tbl" id="tbl"></table></div>
+  </div>
+</section>
+
+<style>
+.closing{position:relative;min-height:280px;display:flex;align-items:center;background:#000 url(img/medusa.jpg) left center/cover no-repeat;margin-top:24px}
+.closing::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,0) 20%,rgba(0,0,0,.85) 55%)}
+.closing .wrap{position:relative;width:100%;display:flex;justify-content:flex-end}
+.closing div.t{max-width:440px;font-size:14px;color:var(--mute)}
+.closing div.t p{margin:0 0 10px}
+.closing strong{color:var(--ink);font-size:18px;display:block;margin-bottom:6px}
+@media(max-width:600px){.closing{background-position:-160px center}.closing::before{background:rgba(0,0,0,.72)}}
+</style>
+<footer class="closing" id="about">
+  <div class="wrap"><div class="t">
+    <strong id="best"></strong>
+    <p id="srcnote">Fetched live from Chess.com and Lichess <span id="upd2"></span>. Totals and ratings are exact. Chess.com history is exact day by day; for older Lichess days, puzzles are spread evenly across the days you played.</p>
+    <p>Peak is the highest puzzle rating on record: Chess.com's own highest, and on Lichess the best end-of-day rating. Ratings marked ? are provisional on Lichess.</p>
+  </div></div>
+</footer>
+
+<script>
+(async()=>{
+const SNAP={"updated":"2026-12-08","accounts":[{"p":"lichess","u":"bholdchill","r":1913,"pk":2002,"prov":false,"n":982,"first":"2022-12-14","last":"2026-12-06","url":"https://lichess.org/@/bholdchill"},{"p":"chess.com","u":"bholdd021","r":2013,"pk":2033,"prov":false,"n":517,"first":"2025-11-07","last":"2026-12-04","url":"https://www.chess.com/member/bholdd021"},{"p":"lichess","u":"d1ovoo","r":1851,"pk":2065,"prov":false,"n":483,"first":"2025-11-07","last":"2026-12-05","url":"https://lichess.org/@/d1ovoo"},{"p":"lichess","u":"bholddd","r":1884,"pk":2005,"prov":true,"n":284,"first":"2025-03-25","last":"2026-04-24","url":"https://lichess.org/@/bholddd"},{"p":"chess.com","u":"beholdmypawn","r":1858,"pk":1865,"prov":false,"n":126,"first":"2023-04-01","last":"2024-05-19","url":"https://www.chess.com/member/beholdmypawn"},{"p":"chess.com","u":"xrmgh2378f3490tvp245yvu25","r":1721,"pk":1721,"prov":false,"n":114,"first":"2026-11-25","last":"2026-12-08","url":"https://www.chess.com/member/xrmgh2378f3490tvp245yvu25"},{"p":"lichess","u":"bholdd","r":1824,"pk":2186,"prov":false,"n":29,"first":"2026-04-16","last":"2026-10-14","url":"https://lichess.org/@/bholdd"},{"p":"chess.com","u":"bholddd","r":1846,"pk":1857,"prov":false,"n":24,"first":"2025-03-30","last":"2025-04-08","url":"https://www.chess.com/member/bholddd"},{"p":"chess.com","u":"kartodromodeodivelas","r":718,"pk":718,"prov":false,"n":6,"first":"2026-12-02","last":"2026-12-03","url":"https://www.chess.com/member/kartodromodeodivelas"}],"series":[["2022-12-14",0,18,18],["2023-01-22",0,36,18],["2023-01-27",0,54,18],["2023-01-28",0,72,18],["2023-02-01",0,90,18],["2023-02-03",0,108,18],["2023-02-05",0,126,18],["2023-02-21",0,144,18],["2023-03-17",0,162,18],["2023-04-01",3,162,3],["2023-04-02",6,162,3],["2023-04-06",9,162,3],["2023-04-07",9,180,18],["2023-04-08",12,198,21],["2023-04-09",12,216,18],["2023-04-12",15,216,3],["2023-04-26",18,216,3],["2023-04-29",22,216,4],["2023-04-30",25,216,3],["2023-05-01",28,216,3],["2023-05-02",31,216,3],["2023-05-03",34,216,3],["2023-05-04",37,216,3],["2023-05-05",40,216,3],["2023-05-06",43,216,3],["2023-05-07",46,216,3],["2023-05-09",49,216,3],["2023-05-10",52,216,3],["2023-05-11",55,216,3],["2023-05-13",55,234,18],["2023-05-14",58,234,3],["2023-05-20",61,252,21],["2023-05-21",61,269,17],["2023-05-23",64,269,3],["2023-05-24",67,269,3],["2023-05-25",70,286,20],["2023-05-26",73,303,20],["2023-05-27",76,320,20],["2023-05-28",76,337,17],["2023-06-01",79,337,3],["2023-06-02",79,354,17],["2023-06-04",79,371,17],["2023-06-11",79,388,17],["2023-06-12",81,388,2],["2023-06-14",84,405,20],["2023-06-15",87,422,20],["2023-06-16",90,439,20],["2023-06-17",93,456,20],["2023-06-23",93,473,17],["2023-07-11",96,473,3],["2023-07-12",99,490,20],["2023-07-14",102,490,3],["2023-07-16",105,490,3],["2023-07-17",105,507,17],["2023-07-18",108,524,20],["2023-07-19",111,524,3],["2023-07-20",111,541,17],["2023-07-23",111,558,17],["2023-07-25",111,575,17],["2023-09-09",114,592,20],["2023-09-10",117,592,3],["2023-09-16",120,609,20],["2024-05-18",123,609,3],["2024-05-19",126,609,3],["2024-05-20",126,626,17],["2024-05-22",126,643,17],["2024-05-23",126,660,17],["2024-06-03",126,677,17],["2024-07-15",126,694,17],["2024-07-26",126,711,17],["2024-07-29",126,728,17],["2024-07-30",126,745,17],["2024-09-18",126,762,17],["2024-10-11",126,779,17],["2024-10-30",126,796,17],["2024-11-04",126,813,17],["2024-11-13",126,830,17],["2024-11-16",126,847,17],["2024-11-17",126,864,17],["2024-11-25",126,881,17],["2024-12-03",126,898,17],["2025-03-25",126,923,25],["2025-03-26",126,948,25],["2025-03-27",126,973,25],["2025-03-29",126,990,17],["2025-03-30",141,1015,40],["2025-03-31",144,1015,3],["2025-04-02",147,1040,28],["2025-04-06",147,1065,25],["2025-04-08",150,1089,27],["2025-11-07",153,1111,25],["2025-11-08",219,1133,88],["2025-11-09",266,1155,69],["2025-11-10",267,1155,1],["2025-11-11",279,1177,34],["2025-11-12",279,1199,22],["2025-11-14",279,1221,22],["2025-11-16",279,1245,24],["2026-01-13",282,1245,3],["2026-01-28",285,1267,25],["2026-03-30",288,1289,25],["2026-03-31",291,1335,49],["2026-04-01",367,1357,98],["2026-04-02",443,1379,98],["2026-04-03",463,1379,20],["2026-04-14",466,1401,25],["2026-04-15",466,1440,39],["2026-04-16",466,1473,33],["2026-04-17",466,1474,1],["2026-04-18",466,1475,1],["2026-04-19",466,1478,3],["2026-04-20",466,1485,7],["2026-04-24",466,1518,33],["2026-05-25",466,1528,10],["2026-08-15",476,1528,10],["2026-08-16",521,1550,67],["2026-08-17",573,1571,73],["2026-08-18",632,1571,59],["2026-08-19",655,1592,44],["2026-08-20",662,1613,28],["2026-10-11",663,1613,1],["2026-10-13",664,1613,1],["2026-10-14",665,1631,19],["2026-10-15",665,1652,21],["2026-11-25",669,1653,5],["2026-11-26",672,1671,21],["2026-11-27",675,1684,16],["2026-11-28",678,1686,5],["2026-11-29",681,1686,3],["2026-11-30",684,1686,3],["2026-12-01",687,1699,16],["2026-12-02",693,1705,12],["2026-12-03",699,1724,25],["2026-12-04",703,1751,31],["2026-12-05",706,1759,11],["2026-12-06",709,1778,22],["2026-12-07",761,1778,52],["2026-12-08",787,1778,26]],"updatedAt":null,"errors":[]};
+let D;try{const r=await fetch('/api/data',{cache:'no-store'});if(!r.ok)throw 0;D=await r.json()}catch(e){D=SNAP;D.errors=['all']}
+const NOW=D.updatedAt?new Date(D.updatedAt):null;
+D.updated=NOW?NOW.getFullYear()+'-'+String(NOW.getMonth()+1).padStart(2,'0')+'-'+String(NOW.getDate()).padStart(2,'0'):SNAP.updated;
+/* flags: real ones fixed, the rest random on every load */
+const NAMES={"af":"Afghanistan","ax":"Aland Islands","al":"Albania","dz":"Algeria","as":"American Samoa","ad":"Andorra","ao":"Angola","ai":"Anguilla","aq":"Antarctica","ag":"Antigua and Barbuda","ar":"Argentina","am":"Armenia","aw":"Aruba","au":"Australia","at":"Austria","az":"Azerbaijan","bs":"Bahamas","bh":"Bahrain","bd":"Bangladesh","bb":"Barbados","by":"Belarus","be":"Belgium","bz":"Belize","bj":"Benin","bm":"Bermuda","bt":"Bhutan","bo":"Bolivia","bq":"Bonaire, Sint Eustatius and Saba","ba":"Bosnia and Herzegovina","bw":"Botswana","bv":"Bouvet Island","br":"Brazil","io":"British Indian Ocean Territory","bn":"Brunei Darussalam","bg":"Bulgaria","bf":"Burkina Faso","bi":"Burundi","cv":"Cabo Verde","kh":"Cambodia","cm":"Cameroon","ca":"Canada","ic":"Canary Islands","ky":"Cayman Islands","cf":"Central African Republic","td":"Chad","cl":"Chile","cn":"China","cx":"Christmas Island","cp":"Clipperton Island","cc":"Cocos (Keeling) Islands","co":"Colombia","km":"Comoros","ck":"Cook Islands","cr":"Costa Rica","hr":"Croatia","cu":"Cuba","cw":"Cura\u00e7ao","cy":"Cyprus","cz":"Czech Republic","ci":"C\u00f4te d'Ivoire","cd":"Democratic Republic of the Congo","dk":"Denmark","dg":"Diego Garcia","dj":"Djibouti","dm":"Dominica","do":"Dominican Republic","ec":"Ecuador","eg":"Egypt","sv":"El Salvador","gq":"Equatorial Guinea","er":"Eritrea","ee":"Estonia","sz":"Eswatini","et":"Ethiopia","eu":"Europe","fk":"Falkland Islands","fo":"Faroe Islands","fm":"Federated States of Micronesia","fj":"Fiji","fi":"Finland","fr":"France","gf":"French Guiana","pf":"French Polynesia","tf":"French Southern Territories","ga":"Gabon","gm":"Gambia","ge":"Georgia","de":"Germany","gh":"Ghana","gi":"Gibraltar","gr":"Greece","gl":"Greenland","gd":"Grenada","gp":"Guadeloupe","gu":"Guam","gt":"Guatemala","gg":"Guernsey","gn":"Guinea","gw":"Guinea-Bissau","gy":"Guyana","ht":"Haiti","hm":"Heard Island and McDonald Islands","va":"Holy See","hn":"Honduras","hk":"Hong Kong","hu":"Hungary","is":"Iceland","in":"India","id":"Indonesia","ir":"Iran","iq":"Iraq","ie":"Ireland","im":"Isle of Man","il":"Israel","it":"Italy","jm":"Jamaica","jp":"Japan","je":"Jersey","jo":"Jordan","kz":"Kazakhstan","ke":"Kenya","ki":"Kiribati","xk":"Kosovo","kw":"Kuwait","kg":"Kyrgyzstan","la":"Laos","lv":"Latvia","lb":"Lebanon","ls":"Lesotho","lr":"Liberia","ly":"Libya","li":"Liechtenstein","lt":"Lithuania","lu":"Luxembourg","mo":"Macau","mg":"Madagascar","mw":"Malawi","my":"Malaysia","mv":"Maldives","ml":"Mali","mt":"Malta","mh":"Marshall Islands","mq":"Martinique","mr":"Mauritania","mu":"Mauritius","yt":"Mayotte","mx":"Mexico","md":"Moldova","mc":"Monaco","mn":"Mongolia","me":"Montenegro","ms":"Montserrat","ma":"Morocco","mz":"Mozambique","mm":"Myanmar","na":"Namibia","nr":"Nauru","np":"Nepal","nl":"Netherlands","nc":"New Caledonia","nz":"New Zealand","ni":"Nicaragua","ne":"Niger","ng":"Nigeria","nu":"Niue","nf":"Norfolk Island","kp":"North Korea","mk":"North Macedonia","mp":"Northern Mariana Islands","no":"Norway","om":"Oman","pc":"Pacific Community","pk":"Pakistan","pw":"Palau","pa":"Panama","pg":"Papua New Guinea","py":"Paraguay","pe":"Peru","ph":"Philippines","pn":"Pitcairn","pl":"Poland","pt":"Portugal","pr":"Puerto Rico","qa":"Qatar","cg":"Republic of the Congo","ro":"Romania","ru":"Russia","rw":"Rwanda","re":"R\u00e9union","bl":"Saint Barth\u00e9lemy","sh":"Saint Helena, Ascension and Tristan da Cunha","kn":"Saint Kitts and Nevis","lc":"Saint Lucia","mf":"Saint Martin","pm":"Saint Pierre and Miquelon","vc":"Saint Vincent and the Grenadines","ws":"Samoa","sm":"San Marino","st":"Sao Tome and Principe","sa":"Saudi Arabia","sn":"Senegal","rs":"Serbia","sc":"Seychelles","sl":"Sierra Leone","sg":"Singapore","sx":"Sint Maarten","sk":"Slovakia","si":"Slovenia","sb":"Solomon Islands","so":"Somalia","za":"South Africa","gs":"South Georgia and the South Sandwich Islands","kr":"South Korea","ss":"South Sudan","es":"Spain","lk":"Sri Lanka","ps":"State of Palestine","sd":"Sudan","sr":"Suriname","sj":"Svalbard and Jan Mayen","se":"Sweden","ch":"Switzerland","sy":"Syria","tw":"Taiwan","tj":"Tajikistan","tz":"Tanzania","th":"Thailand","tl":"Timor-Leste","tg":"Togo","tk":"Tokelau","to":"Tonga","tt":"Trinidad and Tobago","tn":"Tunisia","tm":"Turkmenistan","tc":"Turks and Caicos Islands","tv":"Tuvalu","tr":"T\u00fcrkiye","ug":"Uganda","ua":"Ukraine","ae":"United Arab Emirates","gb":"United Kingdom","un":"United Nations","um":"United States Minor Outlying Islands","us":"United States of America","xx":"Unknown","uy":"Uruguay","uz":"Uzbekistan","vu":"Vanuatu","ve":"Venezuela","vn":"Vietnam","vg":"Virgin Islands (British)","vi":"Virgin Islands (U.S.)","wf":"Wallis and Futuna","eh":"Western Sahara","ye":"Yemen","zm":"Zambia","zw":"Zimbabwe"};
+const POOL=Object.keys(NAMES).filter(c=>!['eu','un','xx'].includes(c));
+const REAL={'chess.com:bholdd021':'hk','chess.com:xrmgh2378f3490tvp245yvu25':'xg','chess.com:kartodromodeodivelas':'mr','lichess:bholdchill':'cv'};
+for(const a of D.accounts){const f=REAL[a.p+':'+a.u]||POOL[Math.floor(Math.random()*POOL.length)];a.f=f;a.fn=f==='xg'?'Galicia':(NAMES[f]||f.toUpperCase())}
+
+const fmt=n=>n.toLocaleString('en-US');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const dstr=s=>{const d=pd(s);return d.getDate()+' '+MON[d.getMonth()]+' '+d.getFullYear()};
+const PAWN='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="6.5" r="3.6" fill="#86b553"/><path d="M8.6 11h6.8l-1 4.2 2.6 3.3v2H7v-2l2.6-3.3z" fill="#86b553"/></svg>';
+const KNIGHT='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 21v-2.2c0-2.6 2.8-4 3.6-6.4-1.3.9-2.9 1.1-4 .5-.9-.5-1-1.6-.4-2.4L10 6.2 9.6 3.6l2 1.6c3.6.3 6.6 3.4 6.6 8.2V21z" fill="#d39a55"/></svg>';
+const logo=p=>p==='chess.com'?'<span class="logo cc">'+PAWN+'</span>':'<span class="logo li">'+KNIGHT+'</span>';
+
+const acc=D.accounts, total=acc.reduce((s,a)=>s+a.n,0);
+const by=p=>acc.filter(a=>a.p===p);
+const sum=l=>l.reduce((s,a)=>s+a.n,0);
+document.getElementById('total').textContent=fmt(total);
+const hm=NOW?String(NOW.getHours()).padStart(2,'0')+':'+String(NOW.getMinutes()).padStart(2,'0'):'';
+document.getElementById('upd').textContent=NOW?'live, '+hm:dstr(D.updated);
+document.getElementById('upd2').textContent=NOW?'at '+hm+' on '+dstr(D.updated):'';
+if(!NOW)document.getElementById('srcnote').textContent='Could not reach Chess.com or Lichess just now, so this shows the saved snapshot from '+dstr(SNAP.updated)+'.';
+else if(D.errors&&D.errors.length)document.getElementById('srcnote').textContent+=' Could not reach '+D.errors.map(e=>{const[p,u]=e.split(':');return u+' ('+(p==='lichess'?'Lichess':'Chess.com')+')'}).join(', ')+' just now, so those show saved numbers.';
+const top=acc.reduce((b,a)=>a.r>b.r?a:b),peak=acc.reduce((b,a)=>a.pk>b.pk?a:b);
+document.getElementById('nacc').textContent=acc.length;
+document.getElementById('chips').innerHTML=[['chess.com','Chess.com'],['lichess','Lichess']].map(([p,n])=>
+  '<div class="chip">'+logo(p)+'<div><b class="num">'+fmt(sum(by(p)))+'</b> <span>'+n+' · '+by(p).length+' accounts</span></div></div>').join('')+
+  '<div class="chip"><span class="logo" style="background:#3d2f10;color:#e9b949;font-weight:800;font-size:11px">PEAK</span><div><b class="num">'+peak.pk+'</b> <span>peak rating · '+esc(peak.u)+'</span></div></div>'+
+  '<div class="chip"><span class="logo" style="background:#1f3318;color:#7ed36b;font-weight:800;font-size:11px">NOW</span><div><b class="num">'+top.r+'</b> <span>best current · '+esc(top.u)+'</span></div></div>';
+document.getElementById('best').textContent=fmt(total)+' puzzles, '+acc.length+' accounts, peak rating '+peak.pk+'.';
+
+/* hero plates */
+const plates=[...document.querySelectorAll('.plate')];
+plates.forEach(p=>p.style.backgroundImage='url('+p.dataset.img+')');
+const dots=document.getElementById('dots');
+dots.innerHTML=plates.map((_,i)=>'<button aria-label="Image '+(i+1)+'"'+(i?'':' class="on"')+'></button>').join('');
+let cur=0,timer;
+const show=i=>{plates[cur].classList.remove('on');dots.children[cur].classList.remove('on');cur=i;plates[cur].classList.add('on');dots.children[cur].classList.add('on')};
+const auto=()=>{clearInterval(timer);if(!matchMedia('(prefers-reduced-motion:reduce)').matches)timer=setInterval(()=>show((cur+1)%plates.length),7000)};
+[...dots.children].forEach((b,i)=>b.addEventListener('click',()=>{show(i);auto()}));
+auto();
+
+/* table */
+const maxN=Math.max(...acc.map(a=>a.n));
+const rows=(p,name)=>{const l=by(p);return '<tbody><tr class="grp"><th colspan="6"><span class="gn">'+logo(p)+name+'<small class="num">'+fmt(sum(l))+' puzzles</small></span></th></tr>'+
+  '<tr><th>Account</th><th>Rating</th><th>Peak</th><th>Puzzles</th><th>Share</th><th class="col-last">Last puzzle</th></tr>'+
+  l.map(a=>'<tr><td><a href="'+esc(a.url)+'" target="_blank" rel="noopener"><img class="flag" alt="'+esc(a.fn)+'" title="'+esc(a.fn)+'" src="flags/'+a.f+'.svg"><span class="nm" title="'+esc(a.u)+'">'+esc(a.u)+'</span></a></td>'+
+  '<td class="num"><span class="rt'+(a===top?' hi':'')+'">'+a.r+'</span>'+(a.prov?'<span class="prov">?</span>':'')+'</td>'+
+  '<td class="num"><span class="pk'+(a===peak?' hi':'')+'">'+a.pk+'</span></td>'+
+  '<td class="num">'+fmt(a.n)+'</td>'+
+  '<td><div class="bar"><span><i style="width:'+(a.n/maxN*100).toFixed(1)+'%;background:var(--'+(p==='chess.com'?'cc':'li')+')"></i></span><em class="num pc">'+(a.n/total*100).toFixed(1)+'%</em></div></td>'+
+  '<td class="num last col-last">'+dstr(a.last)+'</td></tr>').join('')+'</tbody>'};
+document.getElementById('tbl').innerHTML=rows('lichess','Lichess')+rows('chess.com','Chess.com');
+
+/* chart */
+const S=D.series.map(r=>({d:pd(r[0]),s:r[0],c:r[1],l:r[2]}));
+const DAY=S.map((p,i)=>({d:p.d,s:p.s,c:p.c-(i?S[i-1].c:0),l:p.l-(i?S[i-1].l:0)})).filter(p=>p.c+p.l>0);
+const end=pd(D.updated);
+S.push({...S[S.length-1],d:end,s:D.updated});
+let range=0,mode='cum';
+const svg=document.getElementById('svg'),tip=document.getElementById('tip');
+const valueAt=t=>{let v=null;for(const p of S){if(p.d<=t)v=p;else break}return v||{c:0,l:0}};
+const COL={t:'#eee8da',l:'#d39a55',c:'#86b553'};
+const bucket=d=>mode==='week'?new Date(d.getFullYear(),d.getMonth(),d.getDate()-((d.getDay()+6)%7)):mode==='month'?new Date(d.getFullYear(),d.getMonth(),1):new Date(d.getFullYear(),d.getMonth(),d.getDate());
+const bucketEnd=d=>{const b=bucket(d);return mode==='week'?new Date(b.getFullYear(),b.getMonth(),b.getDate()+7):mode==='month'?new Date(b.getFullYear(),b.getMonth()+1,1):new Date(b.getFullYear(),b.getMonth(),b.getDate()+1)};
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const blabel=b=>mode==='month'?MON[b.d.getMonth()]+' '+b.d.getFullYear():mode==='week'?'Week of '+dstr(iso(b.d)):dstr(iso(b.d));
+function niceScale(max){const span=Math.max(max,mode==='cum'?10:5),step=Math.pow(10,Math.floor(Math.log10(span/4)));const nice=[1,2,5,10].map(k=>k*step).find(k=>span/k<=5);return [nice,Math.ceil(span/nice)*nice]}
+function draw(){
+  const W=svg.clientWidth,H=svg.clientHeight;if(!W)return;
+  const narrow=W<520,m={l:narrow?36:48,r:8,t:14,b:28};
+  const t1=mode==='cum'?end.getTime():bucketEnd(end).getTime(),t0=range?end.getTime()-range*864e5:S[0].d.getTime()-20*864e5;
+  const x=t=>m.l+(t-t0)/(t1-t0)*(W-m.l-m.r);
+  let g='',yMax,y,hover;
+  const grid=(nice,hi,plus)=>{y=v=>m.t+(1-v/hi)*(H-m.t-m.b);for(let v=0;v<=hi;v+=nice)g+='<line x1="'+m.l+'" x2="'+(W-m.r)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#2b2d33"/><text class="axis num" x="'+(m.l-8)+'" y="'+(y(v)+4)+'" text-anchor="end">'+(plus&&v?'+':'')+(v>=1000?(v/1000)+'k':v)+'</text>'};
+  if(mode==='cum'){
+    const base=valueAt(new Date(t0));
+    const pts=[{d:new Date(t0),c:base.c,l:base.l}].concat(S.filter(p=>p.d.getTime()>t0));
+    const st=[];pts.forEach((p,i)=>{if(i)st.push({d:p.d,c:pts[i-1].c,l:pts[i-1].l});st.push(p)});
+    const bc=range?base.c:0,bl=range?base.l:0,F={t:p=>p.c-bc+p.l-bl,l:p=>p.l-bl,c:p=>p.c-bc};
+    const [nice,hi]=niceScale(F.t(pts[pts.length-1]));grid(nice,hi,range);
+    const line=f=>'M'+st.map(p=>x(p.d.getTime()).toFixed(1)+','+y(f(p)).toFixed(1)).join('L');
+    g+='<defs><linearGradient id="gt" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#eee8da" stop-opacity=".16"/><stop offset="1" stop-color="#eee8da" stop-opacity="0"/></linearGradient></defs>';
+    g+='<path d="'+line(F.t)+'L'+x(t1)+','+y(0)+'L'+x(t0)+','+y(0)+'Z" fill="url(#gt)"/>';
+    g+='<path d="'+line(F.c)+'" fill="none" stroke="'+COL.c+'" stroke-width="2"/><path d="'+line(F.l)+'" fill="none" stroke="'+COL.l+'" stroke-width="2"/><path d="'+line(F.t)+'" fill="none" stroke="'+COL.t+'" stroke-width="2.5"/>';
+    const lp=pts[pts.length-1],lx=x(lp.d.getTime()),ly=y(F.t(lp)),lv=(range?'+':'')+fmt(F.t(lp));
+    g+='<rect x="'+(lx-20-lv.length*8.4)+'" y="'+(ly-13)+'" width="'+(lv.length*8.4+16)+'" height="24" rx="4" fill="#eee8da"/><text x="'+(lx-12)+'" y="'+(ly+4)+'" text-anchor="end" font-weight="800" font-size="14" fill="#0c0c0d" class="num">'+lv+'</text>';
+    hover=t=>{let b=pts[0];for(const p of pts)if(p.d.getTime()<=t)b=p;const dd=DAY.find(q=>q.s===b.s);
+      return {x:x(b.d.getTime()),y:y(F.t(b)),dots:[[y(F.t(b)),COL.t],[y(F.l(b)),COL.l],[y(F.c(b)),COL.c]],html:'<span style="color:var(--mute)">'+(b.s?dstr(b.s):'Start of range')+'</span><br><b class="num">'+fmt(b.c+b.l)+'</b> total'+(dd?' <span style="color:var(--mute)">(+'+(dd.c+dd.l)+' that day)</span>':'')+'<br><span style="color:var(--li)">Lichess</span> <span class="num">'+fmt(b.l)+'</span> · <span style="color:var(--cc)">Chess.com</span> <span class="num">'+fmt(b.c)+'</span>'+(range?'<br><span style="color:var(--mute)">+'+fmt(F.t(b))+' in this range</span>':'')}};
+  }else{
+    const agg=new Map();for(const p of DAY){const k=bucket(p.d);const key=k.getTime();if(!agg.has(key))agg.set(key,{d:k,e:bucketEnd(k),c:0,l:0});const o=agg.get(key);o.c+=p.c;o.l+=p.l}
+    const ds=[...agg.values()].filter(p=>p.e.getTime()>t0);
+    const [nice,hi]=niceScale(Math.max(0,...ds.map(p=>p.c+p.l)));grid(nice,hi,false);
+    const per=mode==='day'?1:mode==='week'?7:30.4,bw=Math.max(2,Math.min(mode==='day'?18:48,(W-m.l-m.r)/((t1-t0)/864e5)*per*.75));
+    ds.forEach(p=>{const bx=x((p.d.getTime()+p.e.getTime())/2)-bw/2;
+      if(p.c)g+='<rect x="'+bx.toFixed(1)+'" y="'+y(p.c)+'" width="'+bw.toFixed(1)+'" height="'+(y(0)-y(p.c))+'" fill="'+COL.c+'"/>';
+      if(p.l)g+='<rect x="'+bx.toFixed(1)+'" y="'+y(p.c+p.l)+'" width="'+bw.toFixed(1)+'" height="'+(y(p.c)-y(p.c+p.l))+'" fill="'+COL.l+'"/>'});
+    hover=t=>{if(!ds.length)return null;let b=ds[0];const mid=p=>(p.d.getTime()+p.e.getTime())/2;for(const p of ds)if(Math.abs(mid(p)-t)<Math.abs(mid(b)-t))b=p;
+      const bx=x((b.d.getTime()+b.e.getTime())/2);return {x:bx,y:y(b.c+b.l),dots:[],html:'<span style="color:var(--mute)">'+blabel(b)+'</span><br><b class="num">'+(b.c+b.l)+'</b> puzzles that '+mode+'<br><span style="color:var(--li)">Lichess</span> <span class="num">'+b.l+'</span> · <span style="color:var(--cc)">Chess.com</span> <span class="num">'+b.c+'</span>'}};
+  }
+  const days=(t1-t0)/864e5,ticks=[],s0=new Date(t0);
+  if(days>500){for(let yv=s0.getFullYear()+1;yv<=end.getFullYear();yv++)ticks.push([new Date(yv,0,1),String(yv)])}
+  else{const every=days>200?(narrow?3:2):1;let d=new Date(s0.getFullYear(),s0.getMonth()+1,1),k=0;while(d<=end){if(k++%every===0)ticks.push([d,MON[d.getMonth()]+(d.getMonth()===0?' '+d.getFullYear():'')]);d=new Date(d.getFullYear(),d.getMonth()+1,1)}}
+  ticks.forEach(([d,l])=>{g+='<text class="axis" x="'+x(d.getTime())+'" y="'+(H-8)+'" text-anchor="middle">'+l+'</text>'});
+  g+='<line id="cur" y1="'+m.t+'" y2="'+(H-m.b)+'" stroke="#eee8da" stroke-opacity=".45" stroke-dasharray="3 3" visibility="hidden"/><g id="dots"></g>';
+  svg.innerHTML=g;
+  const cur=svg.querySelector('#cur'),dg=svg.querySelector('#dots');
+  const hide=()=>{tip.style.opacity=0;cur.setAttribute('visibility','hidden');dg.innerHTML=''};
+  const move=e=>{const r=svg.getBoundingClientRect(),px=(e.touches?e.touches[0].clientX:e.clientX)-r.left;if(px<m.l||px>W-m.r){hide();return}
+    const h=hover(t0+(px-m.l)/(W-m.l-m.r)*(t1-t0));if(!h){hide();return}
+    cur.setAttribute('x1',h.x);cur.setAttribute('x2',h.x);cur.setAttribute('visibility','visible');
+    dg.innerHTML=h.dots.map(([yy,c])=>'<circle cx="'+h.x+'" cy="'+yy+'" r="4" fill="'+c+'" stroke="#0c0c0d" stroke-width="2"/>').join('');
+    tip.innerHTML=h.html;tip.style.opacity=1;const tw=tip.offsetWidth;tip.style.left=Math.max(0,Math.min(W-tw,h.x+(h.x>W/2?-tw-12:12)))+'px';tip.style.top=Math.max(0,h.y-80)+'px'};
+  svg.onmousemove=move;svg.ontouchmove=move;svg.ontouchstart=move;svg.onmouseleave=hide;
+}
+const NOTE=()=>mode!=='cum'?'Puzzles solved each '+mode+', by site':range?'Puzzles added since the start of this range, by site':'Every puzzle you have finished, added up day by day';
+const LEG=()=>document.getElementById('legT').style.display=mode!=='cum'?'none':'';
+const ro=new ResizeObserver(draw);ro.observe(svg);
+const bind=(sel,key,set)=>document.querySelectorAll(sel+' button').forEach(b=>b.addEventListener('click',()=>{set(b.dataset.v);document.querySelectorAll(sel+' button').forEach(o=>o.setAttribute('aria-pressed',o===b));document.getElementById('gnote').textContent=NOTE();document.getElementById('gh').textContent=mode==='cum'?'Running total':'Puzzles per '+mode;LEG();try{localStorage.setItem(key,b.dataset.v)}catch(e){}draw()}));
+bind('#range','pz-range',v=>range=+v);bind('#mode','pz-mode',v=>mode=v);
+try{for(const [sel,key] of [['#range','pz-range'],['#mode','pz-mode']]){const v=localStorage.getItem(key);if(v!==null){const b=document.querySelector(sel+' button[data-v="'+v+'"]');if(b)b.click()}}}catch(e){}
+draw();
+})();
+</script>
+</body>
+</html>
