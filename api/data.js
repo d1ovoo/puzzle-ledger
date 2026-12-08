@@ -3,6 +3,7 @@
 // Lichess: current totals/ratings and recent daily activity live; older daily history
 // comes from _seed.json (Lichess blocks rating history for servers).
 const SEED = require('./_seed.json');
+const GSEED = require('./_games.json');
 
 const ACCOUNTS = [
   { p: 'lichess', u: 'bholdchill' },
@@ -47,7 +48,7 @@ async function lichess(a) {
     const k = latest || Object.keys(days).sort().pop() || isoDay(Date.now());
     days[k] = Math.max(0, (days[k] || 0) + diff);
   }
-  return { r: pz.rating, pk: peak, prov: !!pz.prov, n: pz.games || 0, days };
+  return { r: pz.rating, pk: peak, prov: !!pz.prov, n: pz.games || 0, days, user };
 }
 
 async function chesscom(a) {
@@ -64,15 +65,71 @@ async function chesscom(a) {
   return { r: (j.puzzlesRating || {}).rating || 0, pk: ps.highestRating || 0, prov: false, n: ps.totalPuzzleCount || 0, days };
 }
 
+
+/* ---------- games ---------- */
+const CC_KEY = { chess: 'daily', rapid: 'rapid', lightning: 'blitz', bullet: 'bullet' };
+const LI_TC = { ultraBullet: 'bullet', bullet: 'bullet', blitz: 'blitz', rapid: 'rapid', classical: 'classical', correspondence: 'daily' };
+
+async function lichessGames(a, user) {
+  const seed = GSEED.lichess[a.u] || { last: 0, g: [] };
+  const list = seed.g.slice();
+  const r = await fetch('https://lichess.org/api/games/user/' + a.u + '?moves=false&opening=false&clocks=false&evals=false&finished=true&since=' + (seed.last + 1), {
+    headers: { 'user-agent': UA, accept: 'application/x-ndjson' }, signal: AbortSignal.timeout(8000) });
+  if (r.ok) {
+    for (const line of (await r.text()).split('\n')) {
+      if (!line.trim()) continue;
+      const g = JSON.parse(line);
+      const me = ((g.players.white || {}).user || {}).id === a.u.toLowerCase() ? 'white' : 'black';
+      list.push([isoDay(g.createdAt), !g.winner ? 'd' : g.winner === me ? 'w' : 'l', LI_TC[g.speed] || g.speed]);
+    }
+  }
+  const tcs = {};
+  for (const [, res, tc] of list) { const t = tcs[tc] = tcs[tc] || { n: 0, w: 0, d: 0, l: 0 }; t.n++; t[res]++; }
+  const perfs = (user && user.perfs) || {};
+  await Promise.all(Object.keys(tcs).map(async tc => {
+    const key = { bullet: 'bullet', blitz: 'blitz', rapid: 'rapid', classical: 'classical', daily: 'correspondence' }[tc];
+    const p = perfs[key];
+    if (p) { tcs[tc].r = p.rating; tcs[tc].prov = !!p.prov; }
+    try { const ps = await get('https://lichess.org/api/user/' + a.u + '/perf/' + key); tcs[tc].pk = ((ps.stat || {}).highest || {}).int || p && p.rating; }
+    catch (e) { tcs[tc].pk = p && p.rating; }
+  }));
+  return { list, tcs };
+}
+
+async function chesscomGames(a) {
+  const seed = GSEED['chess.com'][a.u] || { g: [], tc: {} };
+  const list = seed.g.slice();
+  const tcs = {};
+  for (const [tc, [n, w, d, l]] of Object.entries(seed.tc || {})) tcs[tc] = { n, w, d, l };
+  const j = await get('https://www.chess.com/callback/member/stats/' + a.u);
+  for (const s of j.stats || []) {
+    const tc = CC_KEY[s.key]; if (!tc) continue;
+    const st = s.stats || {}, t = tcs[tc] = tcs[tc] || { n: 0, w: 0, d: 0, l: 0 };
+    t.r = st.rating; t.pk = st.highest_rating;
+    const n = st.total_game_count || 0;
+    if (n > t.n) { // new games since the saved history: date them on the latest game day
+      const day = st.last_date ? String(st.last_date).slice(0, 10) : isoDay(Date.now());
+      const add = { w: Math.max(0, (st.total_win_count || 0) - t.w), d: Math.max(0, (st.total_draw_count || 0) - t.d), l: Math.max(0, (st.total_loss_count || 0) - t.l) };
+      for (const k of ['w', 'd', 'l']) for (let i = 0; i < add[k]; i++) list.push([day, k, tc]);
+      t.n = n; t.w = st.total_win_count || 0; t.d = st.total_draw_count || 0; t.l = st.total_loss_count || 0;
+    }
+  }
+  return { list, tcs };
+}
+
 module.exports = async (req, res) => {
   const errors = [];
   const results = await Promise.all(ACCOUNTS.map(async a => {
     try {
-      return { ...a, ...(a.p === 'lichess' ? await lichess(a) : await chesscom(a)), live: true };
+      const pz = a.p === 'lichess' ? await lichess(a) : await chesscom(a);
+      let gm = null;
+      try { gm = a.p === 'lichess' ? await lichessGames(a, pz.user) : await chesscomGames(a); } catch (e) { errors.push('games ' + a.p + ':' + a.u); }
+      delete pz.user;
+      return { ...a, ...pz, gm, live: true };
     } catch (e) {
       errors.push(a.p + ':' + a.u);
       const s = (SEED[a.p] || {})[a.u] || { days: {}, rating: 0, peak: 0, n: 0 };
-      return { ...a, r: s.rating, pk: s.peak, prov: !!s.prov, n: s.n, days: s.days, live: false };
+      return { ...a, r: s.rating, pk: s.peak, prov: !!s.prov, n: s.n, days: s.days, gm: null, live: false };
     }
   }));
   const byDay = {};
@@ -87,7 +144,33 @@ module.exports = async (req, res) => {
   }).sort((x, y) => y.n - x.n);
   let c = 0, l = 0;
   const series = Object.keys(byDay).sort().map(d => { c += byDay[d][0]; l += byDay[d][1]; return [d, c, l, byDay[d][0] + byDay[d][1]]; });
+  // games: fall back to the saved game lists when an account could not be reached
+  const gByDay = {};
+  const gAccounts = results.map(a => {
+    let gm = a.gm;
+    if (!gm) {
+      const sd = (GSEED[a.p] || {})[a.u] || { g: [] }, tcs = {};
+      for (const [, res, tc] of sd.g) { const t = tcs[tc] = tcs[tc] || { n: 0, w: 0, d: 0, l: 0 }; t.n++; t[res]++; }
+      gm = { list: sd.g, tcs };
+    }
+    const tot = { n: 0, w: 0, d: 0, l: 0 };
+    for (const t of Object.values(gm.tcs)) for (const k in tot) tot[k] += t[k] || 0;
+    for (const [d] of gm.list) { gByDay[d] = gByDay[d] || [0, 0]; gByDay[d][a.p === 'chess.com' ? 0 : 1]++; }
+    const ds = gm.list.map(x => x[0]).sort();
+    const rated = Object.entries(gm.tcs).filter(([, t]) => t.r);
+    const main = rated.sort((x, y) => y[1].n - x[1].n)[0];
+    const peak = Object.entries(gm.tcs).filter(([, t]) => t.pk).sort((x, y) => y[1].pk - x[1].pk)[0];
+    return {
+      p: a.p, u: a.u, ...tot, tcs: gm.tcs,
+      r: main ? main[1].r : null, rtc: main ? main[0] : null, prov: main ? !!main[1].prov : false,
+      pk: peak ? peak[1].pk : null, pktc: peak ? peak[0] : null,
+      first: ds[0] || null, last: ds[ds.length - 1] || null,
+      url: a.p === 'lichess' ? 'https://lichess.org/@/' + a.u : 'https://www.chess.com/member/' + a.u,
+    };
+  }).sort((x, y) => y.n - x.n);
+  let gc = 0, gl = 0;
+  const gSeries = Object.keys(gByDay).sort().map(d => { gc += gByDay[d][0]; gl += gByDay[d][1]; return [d, gc, gl, gByDay[d][0] + gByDay[d][1]]; });
   res.setHeader('content-type', 'application/json');
   res.setHeader('cache-control', 'public, s-maxage=120, stale-while-revalidate=600');
-  res.end(JSON.stringify({ updatedAt: new Date().toISOString(), accounts, series, errors }));
+  res.end(JSON.stringify({ updatedAt: new Date().toISOString(), accounts, series, games: { accounts: gAccounts, series: gSeries }, errors }));
 };
