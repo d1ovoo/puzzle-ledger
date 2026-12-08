@@ -48,12 +48,12 @@ async function lichess(a) {
     const k = latest || Object.keys(days).sort().pop() || isoDay(Date.now());
     days[k] = Math.max(0, (days[k] || 0) + diff);
   }
-  return { r: pz.rating, pk: peak, prov: !!pz.prov, n: pz.games || 0, days, user };
+  return { r: pz.rating, pk: peak, prov: !!pz.prov, n: pz.games || 0, days, user, country: (user.profile || {}).flag || (user.profile || {}).country || null };
 }
 
 async function chesscom(a) {
-  let id = a.id;
-  if (!id) id = (await get('https://www.chess.com/callback/user/popup/' + a.u)).uuid;
+  const pop = await get('https://www.chess.com/callback/user/popup/' + a.u).catch(() => ({}));
+  const id = a.id || pop.uuid;
   const j = await get('https://www.chess.com/service/stats/chesscom.stats.v1.StatsService/GetPuzzlesStats', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'connect-protocol-version': '1', 'x-client-version': 'Web1_0' },
@@ -62,7 +62,7 @@ async function chesscom(a) {
   const ps = j.puzzlesStats || {};
   const days = {};
   for (const d of ps.historicalPuzzleStats || []) if (d.totalAttempts) days[d.timestamp.slice(0, 10)] = (days[d.timestamp.slice(0, 10)] || 0) + d.totalAttempts;
-  return { r: (j.puzzlesRating || {}).rating || 0, pk: ps.highestRating || 0, prov: false, n: ps.totalPuzzleCount || 0, days };
+  return { r: (j.puzzlesRating || {}).rating || 0, pk: ps.highestRating || 0, prov: false, n: ps.totalPuzzleCount || 0, days, country: pop.countryName || null };
 }
 
 
@@ -137,7 +137,7 @@ module.exports = async (req, res) => {
     const ds = Object.keys(a.days).filter(d => a.days[d] > 0).sort();
     for (const d of ds) { byDay[d] = byDay[d] || [0, 0]; byDay[d][a.p === 'chess.com' ? 0 : 1] += a.days[d]; }
     return {
-      p: a.p, u: a.u, r: a.r, pk: Math.max(a.pk, a.r), prov: a.prov, n: a.n, live: a.live,
+      p: a.p, u: a.u, r: a.r, pk: Math.max(a.pk, a.r), prov: a.prov, n: a.n, live: a.live, country: a.country || null,
       first: ds[0] || null, last: ds[ds.length - 1] || null,
       url: a.p === 'lichess' ? 'https://lichess.org/@/' + a.u : 'https://www.chess.com/member/' + a.u,
     };
