@@ -108,6 +108,33 @@ h2{font-size:clamp(24px,3vw,32px);line-height:1.1;margin:0;font-weight:700}
 </section>
 
 <style>
+.hm-wrap{overflow-x:auto;padding-bottom:6px}
+.hm{display:grid;grid-template-columns:28px repeat(var(--w),minmax(10px,1fr));grid-template-rows:16px repeat(7,auto);gap:3px;width:100%;min-width:640px}
+.hm .c{aspect-ratio:1;border-radius:3px;background:#23252b}
+.hm .c[data-l="1"]{background:#4a3a26}.hm .c[data-l="2"]{background:#7a5a30}.hm .c[data-l="3"]{background:#b07c3d}.hm .c[data-l="4"]{background:#f0b45a}
+.hm .c.out{background:transparent}
+.hm .c:hover{outline:1.5px solid var(--ink);outline-offset:1px}
+.hm .m,.hm .wd{font-size:12px;color:var(--mute);white-space:nowrap;line-height:14px}
+.hm-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-top:10px;font-size:14px;color:var(--mute)}
+.hm-key{display:flex;align-items:center;gap:4px}.hm-key i{width:12px;height:12px;border-radius:2px;display:inline-block}
+.hm-stats{display:flex;flex-wrap:wrap;gap:22px;margin:0 0 14px}
+.hm-stats b{display:block;font-size:22px;color:var(--ink)}.hm-stats span{font-size:13px;color:var(--mute)}
+</style>
+<section class="band" id="calendar" style="padding-top:0">
+  <div class="wrap">
+    <div class="head">
+      <div><h2>Puzzle calendar</h2><p class="note">Each square is a day; brighter means more puzzles</p></div>
+      <div class="tabs" id="years" role="group" aria-label="Year"></div>
+    </div>
+    <div class="card" style="padding:16px">
+      <div class="hm-stats" id="hmstats"></div>
+      <div class="hm-wrap"><div class="hm" id="hm"></div></div>
+      <div class="hm-foot"><span id="hmnote"></span><span class="hm-key">Less <i style="background:#23252b"></i><i style="background:#4a3a26"></i><i style="background:#7a5a30"></i><i style="background:#b07c3d"></i><i style="background:#f0b45a"></i> More</span></div>
+    </div>
+  </div>
+</section>
+
+<style>
 .tbl{width:100%;border-collapse:separate;border-spacing:0 3px;font-size:15px}
 .tbl th{font-size:13px;color:var(--mute);font-weight:700;text-align:right;padding:6px 14px}
 .tbl th:first-child{text-align:left}
@@ -148,6 +175,7 @@ h2{font-size:clamp(24px,3vw,32px);line-height:1.1;margin:0;font-weight:700}
 .closing strong{color:var(--ink);font-size:18px;display:block;margin-bottom:6px}
 @media(max-width:600px){.closing{background-position:-160px center}.closing::before{background:rgba(0,0,0,.72)}}
 </style>
+<div class="tip" id="hmtip" style="position:fixed;z-index:9"></div>
 <footer class="closing" id="about">
   <div class="wrap"><div class="t">
     <strong id="best"></strong>
@@ -277,6 +305,46 @@ function draw(){
     dg.innerHTML=h.dots.map(([yy,c])=>'<circle cx="'+h.x+'" cy="'+yy+'" r="4" fill="'+c+'" stroke="#0c0c0d" stroke-width="2"/>').join('');
     tip.innerHTML=h.html;tip.style.opacity=1;const tw=tip.offsetWidth;tip.style.left=Math.max(0,Math.min(W-tw,h.x+(h.x>W/2?-tw-12:12)))+'px';tip.style.top=Math.max(0,h.y-80)+'px'};
   svg.onmousemove=move;svg.ontouchmove=move;svg.ontouchstart=move;svg.onmouseleave=hide;
+}
+
+/* calendar heatmap */
+{
+const dayMap=new Map(DAY.map(p=>[p.s,p]));
+const years=[];for(let y=S[0].d.getFullYear();y<=end.getFullYear();y++)years.push(y);
+const yt=document.getElementById('years');
+yt.innerHTML=years.map(y=>'<button data-y="'+y+'" aria-pressed="'+(y===end.getFullYear())+'">'+y+'</button>').join('');
+const lvl=n=>n===0?0:n<=5?1:n<=15?2:n<=40?3:4;
+function cal(year){
+  const hm=document.getElementById('hm');
+  const jan1=new Date(year,0,1),dec31=new Date(year,11,31);
+  const start=new Date(year,0,1-((jan1.getDay()+6)%7));
+  const weeks=Math.ceil(((dec31-start)/864e5+1)/7);
+  hm.style.setProperty('--w',weeks);
+  let h='<span></span>';let lastM=-1;
+  for(let w=0;w<weeks;w++){const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+w*7+6);const mm=d.getMonth();
+    h+='<span class="m" style="grid-row:1;grid-column:'+(w+2)+'">'+(mm!==lastM&&d.getFullYear()===year&&d.getDate()<=7?MON[mm]:'')+'</span>';if(d.getFullYear()===year&&d.getDate()<=7)lastM=mm}
+  ['Mon','','Wed','','Fri','',''].forEach((t,i)=>h+='<span class="wd" style="grid-row:'+(i+2)+';grid-column:1">'+t+'</span>');
+  let tot=0,act=0,best=null,streak=0,cur=0;
+  for(let w=0;w<weeks;w++)for(let r=0;r<7;r++){
+    const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+w*7+r),k=iso(d),p=dayMap.get(k);
+    const inY=d.getFullYear()===year,fut=d>end;
+    const n=p?p.c+p.l:0;
+    if(inY&&!fut){tot+=n;if(n){act++;cur++;streak=Math.max(streak,cur);if(!best||n>best.n)best={n,k}}else cur=0}
+    h+='<i class="c'+(!inY||fut?' out':'')+'" data-l="'+(inY&&!fut?lvl(n):0)+'" style="grid-row:'+(r+2)+';grid-column:'+(w+2)+'"'+(inY&&!fut?' data-k="'+k+'"':'')+'></i>';
+  }
+  hm.innerHTML=h;
+  document.getElementById('hmstats').innerHTML=[[fmt(tot),'puzzles in '+year],[act,'active days'],[streak,'longest streak (days)'],[best?best.n:0,best?'best day · '+dstr(best.k):'best day']].map(([b,t])=>'<div><b class="num">'+b+'</b><span>'+t+'</span></div>').join('');
+  const wr=hm.parentElement;wr.scrollLeft=year===end.getFullYear()?wr.scrollWidth:0;
+  document.getElementById('hmnote').textContent=year<=2025?'Older Lichess days are spread evenly across the days you played.':'';
+}
+const hm=document.getElementById('hm');
+hm.addEventListener('mousemove',e=>{const c=e.target.closest('.c[data-k]');const t=document.getElementById('hmtip');if(!c){t.style.opacity=0;return}
+  const p=dayMap.get(c.dataset.k),n=p?p.c+p.l:0;
+  t.innerHTML='<span style="color:var(--mute)">'+dstr(c.dataset.k)+'</span><br><b class="num">'+n+'</b> puzzle'+(n===1?'':'s')+(p?'<br><span style="color:var(--li)">Lichess</span> '+p.l+' · <span style="color:var(--cc)">Chess.com</span> '+p.c:'');
+  t.style.opacity=1;const r=c.getBoundingClientRect();t.style.left=Math.max(8,Math.min(innerWidth-t.offsetWidth-8,r.left+r.width/2-t.offsetWidth/2))+'px';t.style.top=(r.top-t.offsetHeight-8)+'px'});
+hm.addEventListener('mouseleave',()=>document.getElementById('hmtip').style.opacity=0);
+yt.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{yt.querySelectorAll('button').forEach(o=>o.setAttribute('aria-pressed',o===b));cal(+b.dataset.y)}));
+cal(end.getFullYear());
 }
 const NOTE=()=>mode!=='cum'?'Puzzles solved each '+mode+', by site':range?'Puzzles added since the start of this range, by site':'Every puzzle you have finished, added up day by day';
 const LEG=()=>document.getElementById('legT').style.display=mode!=='cum'?'none':'';
