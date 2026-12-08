@@ -34,6 +34,10 @@ a{color:inherit}
 .kick{font-size:14px;color:var(--mute);margin:0 0 6px}
 .big{font-size:clamp(76px,14vw,168px);font-weight:800;line-height:.9;letter-spacing:-.04em;margin:0}
 .sub{font-size:clamp(18px,2.2vw,22px);margin:10px 0 22px;max-width:30ch}
+.viewsw{display:inline-flex!important;width:max-content;margin:0 0 18px;background:rgba(22,23,26,.82)}.viewsw button{min-width:96px}
+.tcl{color:var(--mute);font-weight:400;font-size:12px}
+.wdl{display:flex!important}.wdl i{display:block;height:100%}
+@media(max-width:820px){.col-wdl{display:none}}
 .chips{display:flex;flex-wrap:wrap;gap:10px}
 .chip{display:flex;align-items:center;gap:10px;background:rgba(22,23,26,.82);border:1px solid var(--line);border-radius:6px;padding:8px 14px 8px 8px;backdrop-filter:blur(4px)}
 .chip b{font-size:20px}.chip span{color:var(--mute);font-size:14px}
@@ -52,9 +56,10 @@ a{color:inherit}
   <div class="plate" data-img="img/pantheon.jpg"></div>
   <div class="plate" data-img="img/foot.jpg"></div>
   <div class="wrap">
+    <div class="tabs viewsw" id="view" role="group" aria-label="Show"><button data-v="puzzles" aria-pressed="true">Puzzles</button><button data-v="games" aria-pressed="false">Games</button></div>
     <p class="kick">Puzzle ledger · <span id="nacc"></span> accounts · updated <span id="upd"></span></p>
     <h1 class="big num" id="total">…</h1>
-    <p class="sub">puzzles solved across Chess.com and Lichess</p>
+    <p class="sub" id="sub">puzzles solved across Chess.com and Lichess</p>
     <div class="chips" id="chips"></div>
   </div>
   <div class="dots" id="dots" aria-label="Background image"></div>
@@ -123,7 +128,7 @@ h2{font-size:clamp(24px,3vw,32px);line-height:1.1;margin:0;font-weight:700}
 <section class="band" id="calendar" style="padding-top:0">
   <div class="wrap">
     <div class="head">
-      <div><h2>Puzzle calendar</h2><p class="note">Each square is a day; brighter means more puzzles</p></div>
+      <div><h2 id="calh">Puzzle calendar</h2><p class="note" id="caln">Each square is a day; brighter means more puzzles</p></div>
       <div class="tabs" id="years" role="group" aria-label="Year"></div>
     </div>
     <div class="card" style="padding:16px">
@@ -161,7 +166,7 @@ h2{font-size:clamp(24px,3vw,32px);line-height:1.1;margin:0;font-weight:700}
 </style>
 <section class="band" id="accounts" style="padding-top:0">
   <div class="wrap">
-    <div class="head"><div><h2>Accounts</h2><p class="note">Current puzzle rating and rated puzzles on each account</p></div></div>
+    <div class="head"><div><h2>Accounts</h2><p class="note" id="accnote">Current puzzle rating and rated puzzles on each account</p></div></div>
     <div class="scroll"><table class="tbl" id="tbl"></table></div>
   </div>
 </section>
@@ -180,7 +185,7 @@ h2{font-size:clamp(24px,3vw,32px);line-height:1.1;margin:0;font-weight:700}
   <div class="wrap"><div class="t">
     <strong id="best"></strong>
     <p id="srcnote">Fetched live from Chess.com and Lichess <span id="upd2"></span>. Totals and ratings are exact. Chess.com history is exact day by day; for older Lichess days, puzzles are spread evenly across the days you played.</p>
-    <p>Peak is the highest puzzle rating on record: Chess.com's own highest, and on Lichess the best end-of-day rating. Ratings marked ? are provisional on Lichess.</p>
+    <p id="pknote">Peak is the highest puzzle rating on record: Chess.com's own highest, and on Lichess the best end-of-day rating. Ratings marked ? are provisional on Lichess.</p>
   </div></div>
 </footer>
 
@@ -205,23 +210,19 @@ const PAWN='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="6.5"
 const KNIGHT='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 21v-2.2c0-2.6 2.8-4 3.6-6.4-1.3.9-2.9 1.1-4 .5-.9-.5-1-1.6-.4-2.4L10 6.2 9.6 3.6l2 1.6c3.6.3 6.6 3.4 6.6 8.2V21z" fill="#d39a55"/></svg>';
 const logo=p=>p==='chess.com'?'<span class="logo cc">'+PAWN+'</span>':'<span class="logo li">'+KNIGHT+'</span>';
 
-const acc=D.accounts, total=acc.reduce((s,a)=>s+a.n,0);
+let VIEW='puzzles',acc=[],total=0,S=[],DAY=[],top=null,peak=null;
+const FLAGS={};for(const a of D.accounts)FLAGS[a.p+':'+a.u]=[a.f,a.fn];
+const NOUN=()=>VIEW==='games'?'games':'puzzles';
 const by=p=>acc.filter(a=>a.p===p);
 const sum=l=>l.reduce((s,a)=>s+a.n,0);
-document.getElementById('total').textContent=fmt(total);
+const pct=(a,b)=>b?Math.round(a/b*1000)/10:0;
+const end=pd(D.updated);
+
 const hm=NOW?String(NOW.getHours()).padStart(2,'0')+':'+String(NOW.getMinutes()).padStart(2,'0'):'';
 document.getElementById('upd').textContent=NOW?'live, '+hm:dstr(D.updated);
 document.getElementById('upd2').textContent=NOW?'at '+hm+' on '+dstr(D.updated):'';
 if(!NOW)document.getElementById('srcnote').textContent='Could not reach Chess.com or Lichess just now, so this shows the saved snapshot from '+dstr(SNAP.updated)+'.';
 else if(D.errors&&D.errors.length)document.getElementById('srcnote').textContent+=' Could not reach '+D.errors.map(e=>{const[p,u]=e.split(':');return u+' ('+(p==='lichess'?'Lichess':'Chess.com')+')'}).join(', ')+' just now, so those show saved numbers.';
-const top=acc.reduce((b,a)=>a.r>b.r?a:b),peak=acc.reduce((b,a)=>a.pk>b.pk?a:b);
-document.getElementById('nacc').textContent=acc.length;
-document.getElementById('chips').innerHTML=[['chess.com','Chess.com'],['lichess','Lichess']].map(([p,n])=>
-  '<div class="chip">'+logo(p)+'<div><b class="num">'+fmt(sum(by(p)))+'</b> <span>'+n+' · '+by(p).length+' accounts</span></div></div>').join('')+
-  '<div class="chip"><span class="logo" style="background:#3d2f10;color:#e9b949;font-weight:800;font-size:11px">PEAK</span><div><b class="num">'+peak.pk+'</b> <span>peak rating · '+esc(peak.u)+'</span></div></div>'+
-  '<div class="chip"><span class="logo" style="background:#1f3318;color:#7ed36b;font-weight:800;font-size:11px">NOW</span><div><b class="num">'+top.r+'</b> <span>best current · '+esc(top.u)+'</span></div></div>';
-document.getElementById('best').textContent=fmt(total)+' puzzles, '+acc.length+' accounts, peak rating '+peak.pk+'.';
-
 /* hero plates */
 const plates=[...document.querySelectorAll('.plate')];
 plates.forEach(p=>p.style.backgroundImage='url('+p.dataset.img+')');
@@ -233,23 +234,52 @@ const auto=()=>{clearInterval(timer);if(!matchMedia('(prefers-reduced-motion:red
 [...dots.children].forEach((b,i)=>b.addEventListener('click',()=>{show(i);auto()}));
 auto();
 
-/* table */
-const maxN=Math.max(...acc.map(a=>a.n));
-const rows=(p,name)=>{const l=by(p);return '<tbody><tr class="grp"><th colspan="6"><span class="gn">'+logo(p)+name+'<small class="num">'+fmt(sum(l))+' puzzles</small></span></th></tr>'+
-  
-  l.map(a=>'<tr><td><a href="'+esc(a.url)+'" target="_blank" rel="noopener"><img class="flag" alt="'+esc(a.fn)+'" title="'+esc(a.fn)+'" src="flags/'+a.f+'.svg"><span class="nm" title="'+esc(a.u)+'">'+esc(a.u)+'</span></a></td>'+
-  '<td class="num"><span class="rt'+(a===top?' hi':'')+'">'+a.r+'</span>'+(a.prov?'<span class="prov">?</span>':'')+'</td>'+
-  '<td class="num"><span class="pk'+(a===peak?' hi':'')+'">'+a.pk+'</span></td>'+
-  '<td class="num">'+fmt(a.n)+'</td>'+
-  '<td><div class="bar"><span><i style="width:'+(a.n/maxN*100).toFixed(1)+'%;background:var(--'+(p==='chess.com'?'cc':'li')+')"></i></span><em class="num pc">'+(a.n/total*100).toFixed(1)+'%</em></div></td>'+
-  '<td class="num last col-last">'+dstr(a.last)+'</td></tr>').join('')+'</tbody>'};
-document.getElementById('tbl').innerHTML='<thead><tr><th>Account</th><th>Rating</th><th>Peak</th><th>Puzzles</th><th>Share</th><th class="col-last">Last puzzle</th></tr></thead>'+rows('lichess','Lichess')+rows('chess.com','Chess.com');
 
-/* chart */
-const S=D.series.map(r=>({d:pd(r[0]),s:r[0],c:r[1],l:r[2]}));
-const DAY=S.map((p,i)=>({d:p.d,s:p.s,c:p.c-(i?S[i-1].c:0),l:p.l-(i?S[i-1].l:0)})).filter(p=>p.c+p.l>0);
-const end=pd(D.updated);
-S.push({...S[S.length-1],d:end,s:D.updated});
+function renderHero(){
+  const isG=VIEW==='games';
+  document.getElementById('total').textContent=fmt(total);
+  document.getElementById('sub').textContent=(isG?'games played':'puzzles solved')+' across Chess.com and Lichess';
+  document.getElementById('nacc').textContent=acc.length;
+  const ok=acc.filter(a=>a.r),okp=acc.filter(a=>a.pk);
+  top=ok.length?ok.reduce((b,a)=>a.r>b.r?a:b):null;peak=okp.length?okp.reduce((b,a)=>a.pk>b.pk?a:b):null;
+  const chip=(lg,b,t)=>'<div class="chip">'+lg+'<div><b class="num">'+b+'</b> <span>'+t+'</span></div></div>';
+  const badge=(txt,bg,fg)=>'<span class="logo" style="background:'+bg+';color:'+fg+';font-weight:800;font-size:11px">'+txt+'</span>';
+  let h=[['chess.com','Chess.com'],['lichess','Lichess']].map(([p,n])=>{const l=by(p),s=sum(l);
+    return chip(logo(p),fmt(s),n+' · '+(isG?pct(l.reduce((x,a)=>x+a.w,0),s)+'% wins':l.length+' accounts'))}).join('');
+  if(isG){const W=acc.reduce((x,a)=>x+a.w,0),Dr=acc.reduce((x,a)=>x+a.d,0),Lo=acc.reduce((x,a)=>x+a.l,0);
+    h+=chip(badge('WIN','#1f3318','#7ed36b'),pct(W,total)+'%','win rate · '+W+'W '+Dr+'D '+Lo+'L');
+    if(peak)h+=chip(badge('PEAK','#3d2f10','#e9b949'),peak.pk,'peak '+(peak.pktc||'')+' · '+esc(peak.u));
+  }else{
+    if(peak)h+=chip(badge('PEAK','#3d2f10','#e9b949'),peak.pk,'peak rating · '+esc(peak.u));
+    if(top)h+=chip(badge('NOW','#1f3318','#7ed36b'),top.r,'best current · '+esc(top.u));
+  }
+  document.getElementById('chips').innerHTML=h;
+  document.getElementById('best').textContent=fmt(total)+' '+NOUN()+', '+acc.length+' accounts'+(peak?', peak rating '+peak.pk:'')+'.';
+  document.getElementById('pknote').textContent=isG?'Win rate counts draws as non-wins. Rating is your most-played time control; peak is the highest rating in any time control. Ratings marked ? are provisional on Lichess.':'Peak is the highest puzzle rating on record: Chess.com\'s own highest, and on Lichess the best end-of-day rating. Ratings marked ? are provisional on Lichess.';
+}
+function renderTable(){
+  const isG=VIEW==='games',maxN=Math.max(1,...acc.map(a=>a.n));
+  const name=a=>'<td><a href="'+esc(a.url)+'" target="_blank" rel="noopener"><img class="flag" alt="'+esc(a.fn)+'" title="'+esc(a.fn)+'" src="flags/'+a.f+'.svg"><span class="nm" title="'+esc(a.u)+'">'+esc(a.u)+'</span></a></td>';
+  const rt=a=>'<td class="num">'+(a.r?'<span class="rt'+(a===top&&!isG?' hi':'')+'">'+a.r+'</span>'+(a.prov?'<span class="prov">?</span>':'')+(isG&&a.rtc?' <small class="tcl">'+a.rtc+'</small>':''):'<span class="prov">—</span>')+'</td>';
+  const pk=a=>'<td class="num">'+(a.pk?'<span class="pk'+(a===peak?' hi':'')+'">'+a.pk+'</span>':'<span class="prov">—</span>')+'</td>';
+  const last=a=>'<td class="num last col-last">'+(a.last?dstr(a.last):'—')+'</td>';
+  const share=a=>'<td><div class="bar"><span><i style="width:'+(a.n/maxN*100).toFixed(1)+'%;background:var(--'+(a.p==='chess.com'?'cc':'li')+')"></i></span><em class="num pc">'+(total?(a.n/total*100).toFixed(1):0)+'%</em></div></td>';
+  const wr=a=>{if(!a.n)return '<td><div class="bar"><em class="num pc prov">—</em></div></td>';const w=a.w/a.n*100,d=a.d/a.n*100;
+    return '<td title="'+a.w+' wins, '+a.d+' draws, '+a.l+' losses"><div class="bar"><span class="wdl"><i style="width:'+w.toFixed(1)+'%;background:#6fbf5a"></i><i style="width:'+d.toFixed(1)+'%;background:#8a8f99"></i><i style="width:'+(100-w-d).toFixed(1)+'%;background:#c4504a"></i></span><em class="num pc">'+pct(a.w,a.n)+'%</em></div></td>'};
+  const wdl=a=>'<td class="num col-wdl"><span style="color:#7ed36b">'+a.w+'</span> / <span class="prov">'+a.d+'</span> / <span style="color:#e0726b">'+a.l+'</span></td>';
+  const rows=(p,nm)=>{const l=by(p),s=sum(l);return '<tbody><tr class="grp"><th colspan="'+(isG?7:6)+'"><span class="gn">'+logo(p)+nm+'<small class="num">'+fmt(s)+' '+NOUN()+(isG&&s?' · '+pct(l.reduce((x,a)=>x+a.w,0),s)+'% wins':'')+'</small></span></th></tr>'+
+    l.map(a=>'<tr>'+name(a)+rt(a)+pk(a)+'<td class="num">'+fmt(a.n)+'</td>'+(isG?wdl(a)+wr(a):share(a))+last(a)+'</tr>').join('')+'</tbody>'};
+  const head=isG?'<th>Account</th><th>Rating</th><th>Peak</th><th>Games</th><th class="col-wdl">W / D / L</th><th>Win rate</th><th class="col-last">Last game</th>':'<th>Account</th><th>Rating</th><th>Peak</th><th>Puzzles</th><th>Share</th><th class="col-last">Last puzzle</th>';
+  document.getElementById('tbl').innerHTML='<thead><tr>'+head+'</tr></thead>'+rows('lichess','Lichess')+rows('chess.com','Chess.com');
+  document.getElementById('accnote').textContent=isG?'Games, results and rating in each account\'s most-played time control':'Current puzzle rating and rated puzzles on each account';
+}
+function loadSeries(V){
+  S=V.series.map(r=>({d:pd(r[0]),s:r[0],c:r[1],l:r[2]}));
+  DAY=S.map((p,i)=>({d:p.d,s:p.s,c:p.c-(i?S[i-1].c:0),l:p.l-(i?S[i-1].l:0)})).filter(p=>p.c+p.l>0);
+  if(!S.length)S=[{d:end,s:D.updated,c:0,l:0}];
+  S.push({...S[S.length-1],d:end,s:D.updated});
+}
+
 let range=0,mode='cum';
 const svg=document.getElementById('svg'),tip=document.getElementById('tip');
 const valueAt=t=>{let v=null;for(const p of S){if(p.d<=t)v=p;else break}return v||{c:0,l:0}};
@@ -260,7 +290,7 @@ const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+Stri
 const blabel=b=>mode==='month'?MON[b.d.getMonth()]+' '+b.d.getFullYear():mode==='week'?'Week of '+dstr(iso(b.d)):dstr(iso(b.d));
 function niceScale(max){const span=Math.max(max,mode==='cum'?10:5),step=Math.pow(10,Math.floor(Math.log10(span/4)));const nice=[1,2,5,10].map(k=>k*step).find(k=>span/k<=5);return [nice,Math.ceil(span/nice)*nice]}
 function draw(){
-  const W=svg.clientWidth,H=svg.clientHeight;if(!W)return;
+  const W=svg.clientWidth,H=svg.clientHeight;if(!W||!S.length)return;
   const narrow=W<520,m={l:narrow?36:48,r:8,t:14,b:28};
   const t1=mode==='cum'?end.getTime():bucketEnd(end).getTime(),t0=range?end.getTime()-range*864e5:S[0].d.getTime()-20*864e5;
   const x=t=>m.l+(t-t0)/(t1-t0)*(W-m.l-m.r);
@@ -289,7 +319,7 @@ function draw(){
       if(p.c)g+='<rect x="'+bx.toFixed(1)+'" y="'+y(p.c)+'" width="'+bw.toFixed(1)+'" height="'+(y(0)-y(p.c))+'" fill="'+COL.c+'"/>';
       if(p.l)g+='<rect x="'+bx.toFixed(1)+'" y="'+y(p.c+p.l)+'" width="'+bw.toFixed(1)+'" height="'+(y(p.c)-y(p.c+p.l))+'" fill="'+COL.l+'"/>'});
     hover=t=>{if(!ds.length)return null;let b=ds[0];const mid=p=>(p.d.getTime()+p.e.getTime())/2;for(const p of ds)if(Math.abs(mid(p)-t)<Math.abs(mid(b)-t))b=p;
-      const bx=x((b.d.getTime()+b.e.getTime())/2);return {x:bx,y:y(b.c+b.l),dots:[],html:'<span style="color:var(--mute)">'+blabel(b)+'</span><br><b class="num">'+(b.c+b.l)+'</b> puzzles that '+mode+'<br><span style="color:var(--li)">Lichess</span> <span class="num">'+b.l+'</span> · <span style="color:var(--cc)">Chess.com</span> <span class="num">'+b.c+'</span>'}};
+      const bx=x((b.d.getTime()+b.e.getTime())/2);return {x:bx,y:y(b.c+b.l),dots:[],html:'<span style="color:var(--mute)">'+blabel(b)+'</span><br><b class="num">'+(b.c+b.l)+'</b> '+NOUN()+' that '+mode+'<br><span style="color:var(--li)">Lichess</span> <span class="num">'+b.l+'</span> · <span style="color:var(--cc)">Chess.com</span> <span class="num">'+b.c+'</span>'}};
   }
   const days=(t1-t0)/864e5,ticks=[],s0=new Date(t0);
   if(days>500){for(let yv=s0.getFullYear()+1;yv<=end.getFullYear();yv++)ticks.push([new Date(yv,0,1),String(yv)])}
@@ -307,12 +337,9 @@ function draw(){
   svg.onmousemove=move;svg.ontouchmove=move;svg.ontouchstart=move;svg.onmouseleave=hide;
 }
 
-/* calendar heatmap */
-{
-const dayMap=new Map(DAY.map(p=>[p.s,p]));
-const years=[];for(let y=S[0].d.getFullYear();y<=end.getFullYear();y++)years.push(y);
+let dayMap=new Map(),calYear=end.getFullYear();
 const yt=document.getElementById('years');
-yt.innerHTML=years.map(y=>'<button data-y="'+y+'" aria-pressed="'+(y===end.getFullYear())+'">'+y+'</button>').join('');
+
 const lvl=n=>n===0?0:n<=5?1:n<=15?2:n<=40?3:4;
 function cal(year){
   const hm=document.getElementById('hm');
@@ -333,26 +360,47 @@ function cal(year){
     h+='<i class="c'+(!inY||fut?' out':'')+'" data-l="'+(inY&&!fut?lvl(n):0)+'" style="grid-row:'+(r+2)+';grid-column:'+(w+2)+'"'+(inY&&!fut?' data-k="'+k+'"':'')+'></i>';
   }
   hm.innerHTML=h;
-  document.getElementById('hmstats').innerHTML=[[fmt(tot),'puzzles in '+year],[act,'active days'],[streak,'longest streak (days)'],[best?best.n:0,best?'best day · '+dstr(best.k):'best day']].map(([b,t])=>'<div><b class="num">'+b+'</b><span>'+t+'</span></div>').join('');
+  document.getElementById('hmstats').innerHTML=[[fmt(tot),NOUN()+' in '+year],[act,'active days'],[streak,'longest streak (days)'],[best?best.n:0,best?'best day · '+dstr(best.k):'best day']].map(([b,t])=>'<div><b class="num">'+b+'</b><span>'+t+'</span></div>').join('');
   const wr=hm.parentElement;wr.scrollLeft=year===end.getFullYear()?wr.scrollWidth:0;
   document.getElementById('hmnote').textContent=year<=2025?'Older Lichess days are spread evenly across the days you played.':'';
 }
-const hm=document.getElementById('hm');
-hm.addEventListener('mousemove',e=>{const c=e.target.closest('.c[data-k]');const t=document.getElementById('hmtip');if(!c){t.style.opacity=0;return}
+const hmEl=document.getElementById('hm');
+hmEl.addEventListener('mousemove',e=>{const c=e.target.closest('.c[data-k]');const t=document.getElementById('hmtip');if(!c){t.style.opacity=0;return}
   const p=dayMap.get(c.dataset.k),n=p?p.c+p.l:0;
-  t.innerHTML='<span style="color:var(--mute)">'+dstr(c.dataset.k)+'</span><br><b class="num">'+n+'</b> puzzle'+(n===1?'':'s')+(p?'<br><span style="color:var(--li)">Lichess</span> '+p.l+' · <span style="color:var(--cc)">Chess.com</span> '+p.c:'');
+  t.innerHTML='<span style="color:var(--mute)">'+dstr(c.dataset.k)+'</span><br><b class="num">'+n+'</b> '+(n===1?NOUN().slice(0,-1):NOUN())+(p?'<br><span style="color:var(--li)">Lichess</span> '+p.l+' · <span style="color:var(--cc)">Chess.com</span> '+p.c:'');
   t.style.opacity=1;const r=c.getBoundingClientRect();t.style.left=Math.max(8,Math.min(innerWidth-t.offsetWidth-8,r.left+r.width/2-t.offsetWidth/2))+'px';t.style.top=(r.top-t.offsetHeight-8)+'px'});
-hm.addEventListener('mouseleave',()=>document.getElementById('hmtip').style.opacity=0);
-yt.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{yt.querySelectorAll('button').forEach(o=>o.setAttribute('aria-pressed',o===b));cal(+b.dataset.y)}));
-cal(end.getFullYear());
+hmEl.addEventListener('mouseleave',()=>document.getElementById('hmtip').style.opacity=0);
+
+function renderCal(){
+  dayMap=new Map(DAY.map(p=>[p.s,p]));
+  const years=[];for(let y=S[0].d.getFullYear();y<=end.getFullYear();y++)years.push(y);
+  if(!years.includes(calYear))calYear=end.getFullYear();
+  yt.innerHTML=years.map(y=>'<button data-y="'+y+'" aria-pressed="'+(y===calYear)+'">'+y+'</button>').join('');
+  yt.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{calYear=+b.dataset.y;yt.querySelectorAll('button').forEach(o=>o.setAttribute('aria-pressed',o===b));cal(calYear)}));
+  document.getElementById('calh').textContent=VIEW==='games'?'Game calendar':'Puzzle calendar';
+  document.getElementById('caln').textContent='Each square is a day; brighter means more '+NOUN();
+  cal(calYear);
 }
-const NOTE=()=>mode!=='cum'?'Puzzles solved each '+mode+', by site':range?'Puzzles added since the start of this range, by site':'Every puzzle you have finished, added up day by day';
+
+const NOTE=()=>{const n=NOUN(),N=n[0].toUpperCase()+n.slice(1);return mode!=='cum'?N+(VIEW==='games'?' played':' solved')+' each '+mode+', by site':range?N+' added since the start of this range, by site':(VIEW==='games'?'Every game you have played':'Every puzzle you have finished')+', added up day by day'};
 const LEG=()=>document.getElementById('legT').style.display=mode!=='cum'?'none':'';
 const ro=new ResizeObserver(draw);ro.observe(svg);
-const bind=(sel,key,set)=>document.querySelectorAll(sel+' button').forEach(b=>b.addEventListener('click',()=>{set(b.dataset.v);document.querySelectorAll(sel+' button').forEach(o=>o.setAttribute('aria-pressed',o===b));document.getElementById('gnote').textContent=NOTE();document.getElementById('gh').textContent=mode==='cum'?'Running total':'Puzzles per '+mode;LEG();try{localStorage.setItem(key,b.dataset.v)}catch(e){}draw()}));
+const bind=(sel,key,set)=>document.querySelectorAll(sel+' button').forEach(b=>b.addEventListener('click',()=>{set(b.dataset.v);document.querySelectorAll(sel+' button').forEach(o=>o.setAttribute('aria-pressed',o===b));document.getElementById('gnote').textContent=NOTE();document.getElementById('gh').textContent=mode==='cum'?'Running total':(VIEW==='games'?'Games':'Puzzles')+' per '+mode;LEG();try{localStorage.setItem(key,b.dataset.v)}catch(e){}draw()}));
 bind('#range','pz-range',v=>range=+v);bind('#mode','pz-mode',v=>mode=v);
 try{for(const [sel,key] of [['#range','pz-range'],['#mode','pz-mode']]){const v=localStorage.getItem(key);if(v!==null){const b=document.querySelector(sel+' button[data-v="'+v+'"]');if(b)b.click()}}}catch(e){}
-draw();
+
+function renderAll(){
+  const V=VIEW==='games'?(D.games||{accounts:[],series:[]}):{accounts:D.accounts,series:D.series};
+  acc=V.accounts.map(a=>{const f=FLAGS[a.p+':'+a.u]||['none','No flag set'];return {...a,f:f[0],fn:f[1]}});total=sum(acc);
+  loadSeries(V);renderHero();renderTable();renderCal();
+  document.getElementById('gnote').textContent=NOTE();document.getElementById('gh').textContent=mode==='cum'?'Running total':(VIEW==='games'?'Games':'Puzzles')+' per '+mode;
+  document.getElementById('svg').setAttribute('aria-label','Chart of '+NOUN()+' over time');
+  draw();
+}
+const vw=document.getElementById('view');
+const setView=v=>{if(v==='games'&&!D.games)v='puzzles';VIEW=v;vw.querySelectorAll('button').forEach(o=>o.setAttribute('aria-pressed',o.dataset.v===v));history.replaceState(null,'',v==='games'?'#games':location.pathname);renderAll()};
+vw.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.v)));
+setView(location.hash==='#games'?'games':'puzzles');
 })();
 </script>
 </body>

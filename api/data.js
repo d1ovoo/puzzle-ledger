@@ -159,6 +159,7 @@ module.exports = async (req, res) => {
     const ds = gm.list.map(x => x[0]).sort();
     const rated = Object.entries(gm.tcs).filter(([, t]) => t.r);
     const main = rated.sort((x, y) => y[1].n - x[1].n)[0];
+    for (const t of Object.values(gm.tcs)) { if (t.r && t.pk) t.pk = Math.max(t.pk, t.r); if (t.prov && t.pk === 1500 && t.r === 1500) t.pk = null; }
     const peak = Object.entries(gm.tcs).filter(([, t]) => t.pk).sort((x, y) => y[1].pk - x[1].pk)[0];
     return {
       p: a.p, u: a.u, ...tot, tcs: gm.tcs,
