@@ -111,7 +111,7 @@ h2{font-size:clamp(24px,3vw,32px);line-height:1.1;margin:0;font-weight:700}
 .tbl{width:100%;border-collapse:separate;border-spacing:0 3px;font-size:15px}
 .tbl th{font-size:13px;color:var(--mute);font-weight:700;text-align:right;padding:6px 14px}
 .tbl th:first-child{text-align:left}
-.grp th{background:#252b35;color:var(--ink);font-size:15px;text-align:left;padding:10px 14px;border-radius:6px 6px 0 0}
+.grp th{background:#252b35;border-radius:6px!important;color:var(--ink);font-size:15px;text-align:left;padding:10px 14px;border-radius:6px 6px 0 0}
 .grp th .gn{display:flex;align-items:center;gap:10px}
 .grp th small{color:var(--mute);font-weight:400;margin-left:auto}
 .tbl td{background:var(--row);padding:10px 14px;text-align:right;white-space:nowrap}
@@ -208,14 +208,14 @@ auto();
 /* table */
 const maxN=Math.max(...acc.map(a=>a.n));
 const rows=(p,name)=>{const l=by(p);return '<tbody><tr class="grp"><th colspan="6"><span class="gn">'+logo(p)+name+'<small class="num">'+fmt(sum(l))+' puzzles</small></span></th></tr>'+
-  '<tr><th>Account</th><th>Rating</th><th>Peak</th><th>Puzzles</th><th>Share</th><th class="col-last">Last puzzle</th></tr>'+
+  
   l.map(a=>'<tr><td><a href="'+esc(a.url)+'" target="_blank" rel="noopener"><img class="flag" alt="'+esc(a.fn)+'" title="'+esc(a.fn)+'" src="flags/'+a.f+'.svg"><span class="nm" title="'+esc(a.u)+'">'+esc(a.u)+'</span></a></td>'+
   '<td class="num"><span class="rt'+(a===top?' hi':'')+'">'+a.r+'</span>'+(a.prov?'<span class="prov">?</span>':'')+'</td>'+
   '<td class="num"><span class="pk'+(a===peak?' hi':'')+'">'+a.pk+'</span></td>'+
   '<td class="num">'+fmt(a.n)+'</td>'+
   '<td><div class="bar"><span><i style="width:'+(a.n/maxN*100).toFixed(1)+'%;background:var(--'+(p==='chess.com'?'cc':'li')+')"></i></span><em class="num pc">'+(a.n/total*100).toFixed(1)+'%</em></div></td>'+
   '<td class="num last col-last">'+dstr(a.last)+'</td></tr>').join('')+'</tbody>'};
-document.getElementById('tbl').innerHTML=rows('lichess','Lichess')+rows('chess.com','Chess.com');
+document.getElementById('tbl').innerHTML='<thead><tr><th>Account</th><th>Rating</th><th>Peak</th><th>Puzzles</th><th>Share</th><th class="col-last">Last puzzle</th></tr></thead>'+rows('lichess','Lichess')+rows('chess.com','Chess.com');
 
 /* chart */
 const S=D.series.map(r=>({d:pd(r[0]),s:r[0],c:r[1],l:r[2]}));
